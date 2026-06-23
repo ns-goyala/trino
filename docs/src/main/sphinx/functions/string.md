@@ -120,6 +120,30 @@ select luhn_check('79927398714');
 ```
 :::
 
+::::{function} overlay(string PLACING replacement FROM start) -> varchar
+Returns `string` with the substring beginning at position `start` (1-based)
+replaced by `replacement`. The number of characters removed defaults to the
+length of `replacement`, so the result has the same length as `string`.
+::::
+
+::::{function} overlay(string PLACING replacement FROM start FOR length) -> varchar
+:noindex: true
+
+Returns `string` with `length` characters beginning at position `start`
+(1-based) replaced by `replacement`. `FOR 0` inserts `replacement` without
+removing any characters. For example:
+
+```
+SELECT overlay('Txxxxas' PLACING 'hom' FROM 2 FOR 4);
+-- Thomas
+```
+
+:::{note}
+This SQL-standard function has special syntax and uses the `PLACING`, `FROM`,
+and `FOR` keywords for the arguments.
+:::
+::::
+
 ::::{function} position(substring IN string) -> bigint
 Returns the starting position of the first instance of `substring` in
 `string`. Positions start with `1`. If not found, `0` is returned.
