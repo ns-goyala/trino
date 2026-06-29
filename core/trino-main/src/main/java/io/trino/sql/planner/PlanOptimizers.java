@@ -36,6 +36,7 @@ import io.trino.sql.planner.iterative.rule.AdaptiveReorderPartitionedJoin;
 import io.trino.sql.planner.iterative.rule.AddDynamicFilterSource;
 import io.trino.sql.planner.iterative.rule.AddExchangesBelowPartialAggregationOverGroupIdRuleSet;
 import io.trino.sql.planner.iterative.rule.AddIntermediateAggregations;
+import io.trino.sql.planner.iterative.rule.AddSortForStreamingWindow;
 import io.trino.sql.planner.iterative.rule.ApplyTableScanRedirection;
 import io.trino.sql.planner.iterative.rule.ArraySortAfterArrayDistinct;
 import io.trino.sql.planner.iterative.rule.CanonicalizeExpressions;
@@ -1058,6 +1059,17 @@ public class PlanOptimizers
                 ImmutableSet.of(
                         new UseNonPartitionedJoinLookupSource(),
                         new GatherPartialTopN())));
+
+        // Insert a per-driver LocalExchange + Sort below eligible LAG/LEAD WindowNodes so the
+        // streaming window operator can run. Must run after AddLocalExchanges since the rule
+        // produces a LocalExchangeNode directly.
+        builder.add(new IterativeOptimizer(
+                "AddSortForStreamingWindow",
+                plannerContext,
+                ruleStats,
+                statsCalculator,
+                costCalculator,
+                ImmutableSet.of(new AddSortForStreamingWindow())));
 
         // Optimizers above this do not need to care about aggregations with the type other than SINGLE
         // This optimizer must be run after all exchange-related optimizers
