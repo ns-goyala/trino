@@ -91,6 +91,8 @@ import io.trino.operator.SpatialIndexBuilderOperator.SpatialPredicate;
 import io.trino.operator.SpatialJoinOperator.SpatialJoinOperatorFactory;
 import io.trino.operator.StatisticsWriterOperator.StatisticsWriterOperatorFactory;
 import io.trino.operator.StreamingAggregationOperator;
+import io.trino.operator.StreamingValueWindowOperator.StreamingValueWindowOperatorFactory;
+import io.trino.operator.StreamingValueWindowOperator.StreamingWindowFunctionDefinition;
 import io.trino.operator.TableMutationOperator.TableMutationOperatorFactory;
 import io.trino.operator.TableScanOperator.TableScanOperatorFactory;
 import io.trino.operator.TaskContext;
@@ -211,6 +213,7 @@ import io.trino.sql.ir.Lambda;
 import io.trino.sql.ir.Reference;
 import io.trino.sql.ir.optimizer.IrExpressionEvaluator;
 import io.trino.sql.planner.optimizations.IndexJoinOptimizer;
+import io.trino.sql.planner.optimizations.StreamingWindowEligibility;
 import io.trino.sql.planner.plan.AdaptivePlanNode;
 import io.trino.sql.planner.plan.AggregationNode;
 import io.trino.sql.planner.plan.AggregationNode.Aggregation;
@@ -1087,6 +1090,13 @@ public class LocalExecutionPlanner
         {
             PhysicalOperation source = node.getSource().accept(this, context);
 
+            // Use the streaming operator when all functions are LAG/LEAD with no IGNORE NULLS,
+            // constant offsets, and input is already fully partitioned (pre-grouped == partition).
+            Optional<PhysicalOperation> streamingOperation = tryBuildStreamingWindowOperation(node, source, context);
+            if (streamingOperation.isPresent()) {
+                return streamingOperation.get();
+            }
+
             List<Symbol> partitionBySymbols = node.getPartitionBy();
             List<Integer> partitionChannels = ImmutableList.copyOf(getChannelsForSymbols(partitionBySymbols, source.getLayout()));
             List<Integer> preGroupedChannels = ImmutableList.copyOf(getChannelsForSymbols(ImmutableList.copyOf(node.getPrePartitionedInputs()), source.getLayout()));
@@ -1264,6 +1274,79 @@ public class LocalExecutionPlanner
                     new RegularPartitionerSupplier());
 
             return new PhysicalOperation(operatorFactory, outputMappings.buildOrThrow(), source);
+        }
+
+        /**
+         * Try to build a {@link io.trino.operator.StreamingValueWindowOperator} for this WindowNode.
+         * Returns empty if the node does not meet applicability conditions.
+         */
+        private Optional<PhysicalOperation> tryBuildStreamingWindowOperation(
+                WindowNode node,
+                PhysicalOperation source,
+                LocalExecutionPlanContext context)
+        {
+            // Require input to be fully pre-partitioned and pre-sorted so no additional
+            // sort/partition step is needed in the streaming operator.
+            if (!node.getPrePartitionedInputs().containsAll(node.getPartitionBy())) {
+                return Optional.empty();
+            }
+            if (node.getOrderingScheme().isPresent()) {
+                int sortSize = node.getOrderingScheme().get().orderBy().size();
+                if (node.getPreSortedOrderPrefix() < sortSize) {
+                    return Optional.empty();
+                }
+            }
+
+            if (!StreamingWindowEligibility.allFunctionsAreStreamable(node)) {
+                return Optional.empty();
+            }
+
+            ImmutableList.Builder<StreamingWindowFunctionDefinition> streamingDefs = ImmutableList.builder();
+            ImmutableList.Builder<Symbol> outputSymbols = ImmutableList.builder();
+
+            for (Entry<Symbol, WindowNode.Function> entry : node.getWindowFunctions().entrySet()) {
+                WindowNode.Function function = entry.getValue();
+                ResolvedFunction resolvedFunction = function.getResolvedFunction();
+                boolean isLag = resolvedFunction.signature().getName().equals(builtinFunctionName("lag"));
+
+                // Eligibility check guarantees a single Reference argument (lag(value) / lead(value)),
+                // implicit offset = 1, no default value.
+                Symbol valueSymbol = Symbol.from(function.getArguments().get(0));
+                int valueChannel = source.getLayout().get(valueSymbol);
+
+                Type outputType = resolvedFunction.signature().getReturnType();
+                streamingDefs.add(new StreamingWindowFunctionDefinition(valueChannel, -1, 1, isLag, outputType));
+                outputSymbols.add(entry.getKey());
+            }
+
+            List<Integer> partitionChannels = ImmutableList.copyOf(
+                    getChannelsForSymbols(node.getPartitionBy(), source.getLayout()));
+
+            ImmutableList.Builder<Integer> outputChannels = ImmutableList.builder();
+            for (int i = 0; i < source.getTypes().size(); i++) {
+                outputChannels.add(i);
+            }
+
+            ImmutableMap.Builder<Symbol, Integer> outputMappings = ImmutableMap.builder();
+            for (Symbol symbol : node.getSource().getOutputSymbols()) {
+                outputMappings.put(symbol, source.getLayout().get(symbol));
+            }
+            int channel = source.getTypes().size();
+            for (Symbol symbol : outputSymbols.build()) {
+                outputMappings.put(symbol, channel);
+                channel++;
+            }
+
+            OperatorFactory operatorFactory = new StreamingValueWindowOperatorFactory(
+                    context.getNextOperatorId(),
+                    node.getId(),
+                    source.getTypes(),
+                    outputChannels.build(),
+                    streamingDefs.build(),
+                    partitionChannels,
+                    blockTypeOperators);
+
+            return Optional.of(new PhysicalOperation(operatorFactory, outputMappings.buildOrThrow(), source));
         }
 
         private WindowFunctionSupplier windowAggregationFunctionSupplier(ResolvedFunction resolvedFunction, List<Class<?>> lambdaInterfaces, Function<List<Supplier<Object>>, WindowAccumulator> accumulatorSupplier)
