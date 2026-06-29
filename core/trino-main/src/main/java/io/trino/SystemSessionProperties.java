@@ -210,6 +210,7 @@ public final class SystemSessionProperties
     public static final String MIN_INPUT_SIZE_PER_TASK = "min_input_size_per_task";
     public static final String MIN_INPUT_ROWS_PER_TASK = "min_input_rows_per_task";
     public static final String USE_EXACT_PARTITIONING = "use_exact_partitioning";
+    public static final String STREAMING_WINDOW_ORGANIZATION_ENABLED = "streaming_window_organization_enabled";
     public static final String USE_COST_BASED_PARTITIONING = "use_cost_based_partitioning";
     public static final String PUSH_FILTER_INTO_VALUES_MAX_ROW_COUNT = "push_filter_into_values_max_row_count";
     public static final String FORCE_SPILLING_JOIN = "force_spilling_join";
@@ -1092,6 +1093,11 @@ public final class SystemSessionProperties
                         USE_EXACT_PARTITIONING,
                         "When enabled this forces data repartitioning unless the partitioning of upstream stage matches exactly what downstream stage expects",
                         optimizerConfig.isUseExactPartitioning(),
+                        false),
+                booleanProperty(
+                        STREAMING_WINDOW_ORGANIZATION_ENABLED,
+                        "Insert a per-driver LocalExchange+Sort below eligible LAG/LEAD WindowNodes so the streaming window operator can be used",
+                        true,
                         false),
                 booleanProperty(
                         USE_COST_BASED_PARTITIONING,
@@ -2000,6 +2006,11 @@ public final class SystemSessionProperties
     public static boolean isUseExactPartitioning(Session session)
     {
         return session.getSystemProperty(USE_EXACT_PARTITIONING, Boolean.class);
+    }
+
+    public static boolean isStreamingWindowOrganizationEnabled(Session session)
+    {
+        return session.getSystemProperty(STREAMING_WINDOW_ORGANIZATION_ENABLED, Boolean.class);
     }
 
     public static boolean isUseCostBasedPartitioning(Session session)
