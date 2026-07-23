@@ -70,6 +70,7 @@ public class TestStreamingWindowOperatorSelection
     // Resolved functions — looked up once at setup
     private ResolvedFunction lagVarchar;       // lag(varchar)
     private ResolvedFunction lagVarcharOffset; // lag(varchar, bigint)
+    private ResolvedFunction leadVarchar;      // lead(varchar)
     private ResolvedFunction rankFunction;     // rank()
 
     // Symbols used in plans
@@ -90,6 +91,9 @@ public class TestStreamingWindowOperatorSelection
         lagVarcharOffset = PLANNER_CONTEXT.getMetadata().resolveBuiltinFunction(
                 "lag",
                 TypeDescriptorProvider.fromTypes(VARCHAR, BIGINT));
+        leadVarchar = PLANNER_CONTEXT.getMetadata().resolveBuiltinFunction(
+                "lead",
+                TypeDescriptorProvider.fromTypes(VARCHAR));
         rankFunction = PLANNER_CONTEXT.getMetadata().resolveBuiltinFunction(
                 "rank",
                 ImmutableList.of());
@@ -140,6 +144,37 @@ public class TestStreamingWindowOperatorSelection
         assertOperatorType(windowNode, StreamingValueWindowOperatorFactory.class);
     }
 
+    @Test
+    public void testLeadDefaultOffsetUsesStreamingOperator()
+    {
+        // lead(varchar) — implicit offset 1, fully pre-partitioned and pre-sorted.
+        // lagFunction() builds any implicit-offset single-arg window function; the
+        // lag/lead distinction comes entirely from which ResolvedFunction is passed in.
+        WindowNode.Function leadFn = lagFunction(leadVarchar, valueCol, false);
+        WindowNode windowNode = buildWindowNode(
+                ImmutableMap.of(new Symbol(VARCHAR, "lead_result"), leadFn),
+                /* prePartitioned= */ true,
+                /* preSorted= */ true);
+
+        assertOperatorType(windowNode, StreamingValueWindowOperatorFactory.class);
+    }
+
+    @Test
+    public void testLagAndLeadCombinedUseStreamingOperator()
+    {
+        // LAG and LEAD sharing the same node — both qualify together
+        WindowNode.Function lagFn = lagFunction(lagVarchar, valueCol, false);
+        WindowNode.Function leadFn = lagFunction(leadVarchar, valueCol, false);
+        WindowNode windowNode = buildWindowNode(
+                ImmutableMap.of(
+                        new Symbol(VARCHAR, "lag_result"), lagFn,
+                        new Symbol(VARCHAR, "lead_result"), leadFn),
+                /* prePartitioned= */ true,
+                /* preSorted= */ true);
+
+        assertOperatorType(windowNode, StreamingValueWindowOperatorFactory.class);
+    }
+
     // -------------------------------------------------------------------------
     // Cases that MUST fall back to WindowOperatorFactory
     // -------------------------------------------------------------------------
@@ -171,6 +206,25 @@ public class TestStreamingWindowOperatorSelection
                 WindowNode.Frame.DEFAULT_FRAME,
                 false,
                 false);
+        WindowNode windowNode = buildWindowNode(
+                ImmutableMap.of(new Symbol(VARCHAR, "lag_result"), lagFn),
+                /* prePartitioned= */ true,
+                /* preSorted= */ true);
+
+        assertOperatorType(windowNode, WindowOperatorFactory.class);
+    }
+
+    @Test
+    public void testLagDistinctFallsBackToWindowOperator()
+    {
+        // DISTINCT — streaming path disabled
+        WindowNode.Function lagFn = new WindowNode.Function(
+                lagVarchar,
+                ImmutableList.of(new Reference(VARCHAR, valueCol.name())),
+                Optional.empty(),
+                WindowNode.Frame.DEFAULT_FRAME,
+                false,
+                /* distinct= */ true);
         WindowNode windowNode = buildWindowNode(
                 ImmutableMap.of(new Symbol(VARCHAR, "lag_result"), lagFn),
                 /* prePartitioned= */ true,
