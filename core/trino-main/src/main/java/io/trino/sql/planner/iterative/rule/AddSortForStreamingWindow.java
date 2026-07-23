@@ -108,13 +108,11 @@ public class AddSortForStreamingWindow
         // intra-partition ordering the streaming operator expects.
         ImmutableList.Builder<Symbol> sortColumns = ImmutableList.builder();
         Map<Symbol, SortOrder> sortOrders = new LinkedHashMap<>();
-        ImmutableSet.Builder<Symbol> seen = ImmutableSet.builder();
         for (Symbol partitionColumn : partitionBy) {
             sortColumns.add(partitionColumn);
             sortOrders.put(partitionColumn, SortOrder.ASC_NULLS_FIRST);
         }
         ImmutableSet<Symbol> partitionSet = ImmutableSet.copyOf(partitionBy);
-        seen.addAll(partitionBy);
         for (Symbol orderColumn : orderingScheme.orderBy()) {
             if (partitionSet.contains(orderColumn)) {
                 // A column appearing both in partitionBy and orderBy is fully determined by the
