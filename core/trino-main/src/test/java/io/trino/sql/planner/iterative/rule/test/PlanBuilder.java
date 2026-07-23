@@ -1338,7 +1338,7 @@ public class PlanBuilder
     public WindowNode window(
             DataOrganizationSpecification specification,
             Map<Symbol, WindowNode.Function> functions,
-            java.util.Set<Symbol> prePartitionedInputs,
+            Set<Symbol> prePartitionedInputs,
             int preSortedOrderPrefix,
             PlanNode source)
     {

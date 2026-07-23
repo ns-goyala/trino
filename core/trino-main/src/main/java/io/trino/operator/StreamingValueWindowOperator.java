@@ -26,6 +26,7 @@ import io.trino.type.BlockTypeOperators;
 import io.trino.type.BlockTypeOperators.BlockPositionIsIdentical;
 
 import java.util.ArrayDeque;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -601,7 +602,7 @@ public class StreamingValueWindowOperator
         // Sum retained bytes of unique pages held by the lag ring and lead segments.
         // Use identity comparison (System.identityHashCode / reference equality) to avoid
         // double-counting multiple ring slots that point to the same source page.
-        java.util.IdentityHashMap<Page, Void> seen = new java.util.IdentityHashMap<>();
+        IdentityHashMap<Page, Void> seen = new IdentityHashMap<>();
         long bytes = 0;
         for (int i = 0; i < lagRingFilled; i++) {
             int idx = (lagRingHead - lagRingFilled + maxLagOffset + i) % maxLagOffset;
@@ -615,6 +616,12 @@ public class StreamingValueWindowOperator
                 bytes += seg.page().getRetainedSizeInBytes();
             }
         }
+        // Include the single-value partition-key page and the output PageBuilder, which retain
+        // memory while rows accumulate before getOutput() flushes them.
+        if (currentPartitionKey != null && seen.put(currentPartitionKey, null) == null) {
+            bytes += currentPartitionKey.getRetainedSizeInBytes();
+        }
+        bytes += pageBuilder.getRetainedSizeInBytes();
         memoryContext.setBytes(bytes);
     }
 }

@@ -21,9 +21,10 @@ import io.trino.execution.TaskStateMachine;
 import io.trino.metadata.ResolvedFunction;
 import io.trino.operator.OperatorFactory;
 import io.trino.operator.StreamingValueWindowOperator.StreamingValueWindowOperatorFactory;
+import io.trino.operator.TaskContext;
 import io.trino.operator.WindowOperator.WindowOperatorFactory;
 import io.trino.spi.connector.SortOrder;
-import io.trino.sql.analyzer.TypeSignatureProvider;
+import io.trino.sql.analyzer.TypeDescriptorProvider;
 import io.trino.sql.ir.Reference;
 import io.trino.sql.planner.LocalExecutionPlanner.LocalExecutionPlan;
 import io.trino.sql.planner.plan.DataOrganizationSpecification;
@@ -85,10 +86,10 @@ public class TestStreamingWindowOperatorSelection
 
         lagVarchar = PLANNER_CONTEXT.getMetadata().resolveBuiltinFunction(
                 "lag",
-                TypeSignatureProvider.fromTypes(VARCHAR));
+                TypeDescriptorProvider.fromTypes(VARCHAR));
         lagVarcharOffset = PLANNER_CONTEXT.getMetadata().resolveBuiltinFunction(
                 "lag",
-                TypeSignatureProvider.fromTypes(VARCHAR, BIGINT));
+                TypeDescriptorProvider.fromTypes(VARCHAR, BIGINT));
         rankFunction = PLANNER_CONTEXT.getMetadata().resolveBuiltinFunction(
                 "rank",
                 ImmutableList.of());
@@ -305,7 +306,7 @@ public class TestStreamingWindowOperatorSelection
         TaskStateMachine taskStateMachine = new TaskStateMachine(
                 TaskId.valueOf("query.0.0.0"),
                 executor);
-        io.trino.operator.TaskContext taskContext = TestingTaskContext.createTaskContext(
+        TaskContext taskContext = TestingTaskContext.createTaskContext(
                 executor,
                 scheduledExecutor,
                 TEST_SESSION,
