@@ -1335,6 +1335,22 @@ public class PlanBuilder
                 0);
     }
 
+    public WindowNode window(
+            DataOrganizationSpecification specification,
+            Map<Symbol, WindowNode.Function> functions,
+            Set<Symbol> prePartitionedInputs,
+            int preSortedOrderPrefix,
+            PlanNode source)
+    {
+        return new WindowNode(
+                idAllocator.getNextId(),
+                source,
+                specification,
+                ImmutableMap.copyOf(functions),
+                ImmutableSet.copyOf(prePartitionedInputs),
+                preSortedOrderPrefix);
+    }
+
     public RowNumberNode rowNumber(List<Symbol> partitionBy, Optional<Integer> maxRowCountPerPartition, Symbol rowNumberSymbol, PlanNode source)
     {
         return new RowNumberNode(
